@@ -14,7 +14,7 @@ RUN dnf -y install --setopt=install_weak_deps=False --nodocs epel-release && \
         make cmake openssl-devel \
         perl giflib-devel xrootd-devel xrootd-client-devel \
         which findutils procps-ng libSM-devel libICE-devel \
-        ncurses ncurses-compat-libs libuuid-devel \
+        ncurses ncurses-devel libuuid-devel \
         tar gzip xz unzip krb5-devel fontconfig-devel \
         python3.12 python3.12-devel python3.12-pip python3.12-numpy \
         libarrow-devel \
@@ -61,27 +61,34 @@ RUN rm -rf /opt/root/${ROOT_VERSION}/tutorials && \
         -exec strip --strip-unneeded {} + 2>/dev/null || true
 
 ########################################
-# Stage 2: Final runtime image (runtime libs only, no -devel)
+# Stage 2: Final runtime image
 ########################################
 FROM almalinux:9 AS final
 
 ARG ROOT_VERSION=v6-40-04
-# Python packages from pip (drop pyarrow if you don't need it, it is large)
+# Python packages from pip
 ARG PIP_PACKAGES="pyyaml matplotlib pyarrow"
 
 RUN dnf -y install --setopt=install_weak_deps=False --nodocs dnf-plugins-core epel-release && \
     dnf config-manager --set-enabled crb && \
     dnf -y install --setopt=install_weak_deps=False --nodocs \
-        git gcc gcc-c++ gcc-gfortran make cmake \
-        which findutils procps-ng less nano vim-minimal tmux openssh-clients tar gzip xz unzip \
-        python3.12 python3.12-devel python3.12-pip python3.12-numpy \
-        gl2ps giflib xrootd-libs xrootd-client-libs \
-        libSM libICE libuuid ncurses-compat-libs krb5-libs fontconfig \
-        libX11 libXpm libXft libXext libXt libXaw \
-        mesa-libGLU libglvnd-opengl glew motif libpng libjpeg-turbo freetype \
-        sqlite-libs libX11-devel libomp-devel libxml2 davix-libs lz4-libs zlib xz-libs pcre \
-        tbb tbb-devel protobuf libarrow \
-        fftw-devel curl-devel gdb gsl gmp hdf5 cfitsio graphviz && \
+        `# toolchain` \
+        cmake gcc gcc-c++ gcc-gfortran gdb git make perl pkgconf-pkg-config protobuf-compiler wget \
+        `# shell utilities` \
+        findutils gzip less nano openssh-clients procps-ng tar tmux unzip vim-minimal which \
+        `# python` \
+        python3.12 python3.12-devel python3.12-numpy python3.12-pip \
+        `# math / science` \
+        cfitsio fftw-devel gmp gmp-devel graphviz gsl-devel hdf5-devel libarrow-devel libomp-devel tbb tbb-devel \
+        `# compression / crypto / network / grid` \
+        curl-devel davix-devel krb5-devel lz4-devel openssl-devel xrootd-client-devel xrootd-devel xz-devel zlib-devel \
+        `# core libs` \
+        libxml2 libxml2-devel ncurses ncurses-devel libuuid-devel pcre pcre-devel protobuf protobuf-devel sqlite-devel \
+        `# graphics / fonts / X11` \
+        fontconfig fontconfig-devel freetype freetype-devel giflib giflib-devel gl2ps gl2ps-devel glew glew-devel \
+        libglvnd-opengl libICE libICE-devel libjpeg-turbo libjpeg-turbo-devel libpng libpng-devel libSM libSM-devel \
+        libX11 libX11-devel libXaw libXaw-devel libXext libXext-devel libXft libXft-devel libXpm libXpm-devel libXt libXt-devel \
+        mesa-libGLU mesa-libGLU-devel motif motif-devel && \
     python3.12 -m pip install --no-cache-dir ${PIP_PACKAGES} && \
     ln -sf /usr/bin/python3.12 /usr/local/bin/python3 && \
     ln -sf /usr/bin/python3.12 /usr/local/bin/python && \
