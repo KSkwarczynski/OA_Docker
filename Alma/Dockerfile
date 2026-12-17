@@ -68,20 +68,22 @@ FROM almalinux:9 AS final
 ARG ROOT_VERSION=v6-40-04
 # Python packages from pip
 ARG PIP_PACKAGES="pyyaml matplotlib pyarrow"
-
+# NOTE: xrootd is intentionally NOT installed here. EPEL now only ships 6.x
+# (different sonames); ROOT was linked against 5.9.9, so we copy those libs
+# from the build-deps stage below.
 RUN dnf -y install --setopt=install_weak_deps=False --nodocs dnf-plugins-core epel-release && \
     dnf config-manager --set-enabled crb && \
     dnf -y install --setopt=install_weak_deps=False --nodocs \
         `# toolchain` \
         cmake gcc gcc-c++ gcc-gfortran gdb git make perl pkgconf-pkg-config protobuf-compiler wget \
         `# shell utilities` \
-        findutils gzip less nano openssh-clients procps-ng tar tmux unzip vim-minimal which \
+        bash-completion findutils gzip less nano openssh-clients procps-ng tar tmux unzip vim-minimal which \
         `# python` \
         python3.12 python3.12-devel python3.12-numpy python3.12-pip \
         `# math / science` \
         cfitsio fftw-devel gmp gmp-devel graphviz gsl-devel hdf5-devel libarrow-devel libomp-devel tbb tbb-devel \
         `# compression / crypto / network / grid` \
-        curl-devel davix-devel krb5-devel lz4-devel openssl-devel xrootd-client-devel xrootd-devel xz-devel zlib-devel \
+        curl-devel davix-devel krb5-devel lz4-devel openssl-devel xz-devel zlib-devel \
         `# core libs` \
         libxml2 libxml2-devel ncurses ncurses-devel libuuid-devel pcre pcre-devel protobuf protobuf-devel sqlite-devel \
         `# graphics / fonts / X11` \
@@ -99,17 +101,26 @@ RUN dnf -y install --setopt=install_weak_deps=False --nodocs dnf-plugins-core ep
 # copy ROOT
 COPY --from=root-builder /opt/root/${ROOT_VERSION} /opt/root/${ROOT_VERSION}
 
+# xrootd 5.9.x libs (soname .so.3) that ROOT's libNetxNG was linked against,
+# plus the libs xrootd itself depends on
+COPY --from=build-deps /usr/lib64/libXrd*.so* /usr/lib64/
+COPY --from=build-deps /usr/lib64/libisal.so* /usr/lib64/
+COPY --from=build-deps /usr/lib64/libtinyxml.so* /usr/lib64/
+RUN ldconfig
+RUN ldconfig
+
 # environment
 ENV SHELL=/bin/bash
 ENV ROOTSYS=/opt/root/${ROOT_VERSION}
 ENV PATH=/opt/root/${ROOT_VERSION}/bin:${PATH}
-ENV LD_LIBRARY_PATH=/opt/root/${ROOT_VERSION}/lib:/opt/root/${ROOT_VERSION}/lib/root
+ENV LD_LIBRARY_PATH=/opt/root/${ROOT_VERSION}/lib:/opt/root/${ROOT_VERSION}/lib/root:/usr/lib64
 ENV PYTHONPATH=/opt/root/${ROOT_VERSION}/lib/root:/opt/root/${ROOT_VERSION}/lib
 
 SHELL ["/bin/bash", "-c"]
 
 # interactive shells get the ROOT environment automatically
-RUN echo "source ${ROOTSYS}/bin/thisroot.sh" >> /etc/bashrc
+RUN echo '[ -f /usr/share/bash-completion/bash_completion ] && source /usr/share/bash-completion/bash_completion' >> /etc/bashrc && \
+    echo "source ${ROOTSYS}/bin/thisroot.sh" >> /etc/bashrc
 
 # verify toolchain and catch any missing runtime libs
 RUN source ${ROOTSYS}/bin/thisroot.sh && \
@@ -117,6 +128,10 @@ RUN source ${ROOTSYS}/bin/thisroot.sh && \
     python3 --version && \
     pip --version && \
     python3 -c "import ROOT; print(ROOT.gROOT.GetVersion())" && \
-    ! ( find ${ROOTSYS}/lib -name '*.so*' -exec ldd {} + 2>/dev/null | grep "not found" | sort -u | grep . )
+    ( for f in $(find ${ROOTSYS}/lib -name '*.so*'); do \
+          ldd "$f" 2>/dev/null | grep "not found" | sed "s|^|MISSING in $f:|"; \
+      done | tee /tmp/missing.txt; \
+      test ! -s /tmp/missing.txt ) && \
+    rm -f /tmp/missing.txt
 
 CMD ["/bin/bash"]
